@@ -1,6 +1,60 @@
 # Mockagen
 Generate massive amounts of local data blazingly fast.
 
+## Creed
+
+The work is finished when the target holds the facts, whether those facts
+were moved from a source or generated to fit. These are the obligations.
+
+**Generate rows in the target's shape.** When there is no extract, or the
+rows you need do not exist yet, invent them. A schema taken from a live
+table names the columns, the types, and the dialect. Generation fills that
+shape and writes the same formats a load accepts, so a generated file and
+a transformed file are the same kind of artifact. A row the target would
+reject is unfinished, and so is a reference or a unique value the target
+would refuse.
+
+**Extract the whole source.** Take every record type, and every page of
+each type. The export screen shows one slice of the system. The child rows
+it never lists, the types it has no button for, and the next page of an
+API are part of the source too. A sample is what a person looks at while
+mapping. The load runs on the full extract, and a record left behind is a
+failed migration even when every row that did come across looks right.
+
+**Map source facts onto the target's structure.** This is the judgment. A
+field name that nearly matches is a proposal, and so is a type that nearly
+matches. Accounts, customers, vendors, and anything else the source
+identifies one way and the target identifies another have to be resolved
+to the target's own identity. Decide which source fact may become which
+target fact, including where one side has a single field and the other
+has split or merged it. The tool can suggest a map from names, types, and
+a sample. A person accepts it. A map that loads cleanly can still have
+put a fact in the wrong place.
+
+**Transform every record by one rule.** The output is the target's import
+format, and the rule that produces a row is the same rule on the first
+row and the last. Empty against null, a civil date against an instant, a
+decimal that has to keep its scale, an identifier that only looks like a
+number, a character the target's literal syntax will swallow: each has a
+decided behavior. A special case that lives in a one-off script has not
+been handled yet.
+
+**Load the records and run the migration through.** Transformed records,
+and generated ones, go into the target in an order the target will accept,
+through the loader the target actually runs. Parents land before the rows
+that point at them. The run is the migration, from the first record to the
+last. The file on disk is the input to it.
+
+**Validate arrival against departure.** Count each record type on both
+sides. Tie the balances and the other totals that have to match. Check
+that every reference points at a row that arrived with it. Each failure
+names the record, the account, or the key. Generated rows are held to the
+same checks against the spec that asked for them. The same checks run on
+the migration that will be trusted.
+
+Skip one of these and the rest can all succeed while the data is still
+wrong.
+
 ## Compatability
 My goal is to make it compatable with Mockaroo's schema format.  It does
 not currently have all the same functionality.
