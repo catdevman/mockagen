@@ -154,7 +154,11 @@ func runGenerate(cfgPath, outPath string, errOutput io.Writer) int {
 		return 1
 	}
 
-	fakesCh, structArr := generateFakes(config)
+	fakesCh, structArr, err := generateFakes(config)
+	if err != nil {
+		fmt.Fprintln(errOutput, "mockagen:", err)
+		return 1
+	}
 	w, err := newRecordWriter(config, structArr, out)
 	if err != nil {
 		fmt.Fprintln(errOutput, "mockagen:", err)
@@ -247,14 +251,25 @@ func structFieldName(colName string, idx int) string {
 // streams config.NumberOfRecords fake records through the returned channel
 // via a worker pool. Consuming the channel (rather than collecting it into
 // a slice) keeps memory bounded regardless of how many records are requested.
-func generateFakes(config mockagen.MockagenConfig) (<-chan any, []reflect.StructField) {
+//
+// An invalid Number, Custom List, or null_percentage fails before any
+// worker starts. The channel carries genRecord, not the bare struct:
+// a string field cannot say NULL, so the mask sits beside it.
+func generateFakes(config mockagen.MockagenConfig) (<-chan any, []reflect.StructField, error) {
+	decs, hasNull, err := buildDecorators(config.Columns)
+	if err != nil {
+		return nil, nil, err
+	}
 	structArr := make([]reflect.StructField, 0, len(config.Columns))
 	for i, col := range config.Columns {
 		// Map col to faker type to create reflected Struct
 		name := structFieldName(col.Name, i)
 		fakerStr := mapToFaker[col.Type]
-		if col.Type == "Custom List" {
-			fakerStr += strings.Join(col.Values, ",")
+		if decoratorFills(col.Type) {
+			// faker splits a oneof tag on comma and colon, and a
+			// Number's bounds are not a tag. "-" leaves the field
+			// empty so the decorator can fill it after FakeData.
+			fakerStr = "-"
 		}
 		lower := strings.ToLower(col.Name)
 		tagStr := fmt.Sprintf("faker:\"%s\" json:\"%s\" yaml:\"%s\" csv:\"%s\" parquet:\"%s\" sql:\"%s\"", fakerStr, lower, lower, lower, lower, lower)
@@ -282,7 +297,7 @@ func generateFakes(config mockagen.MockagenConfig) (<-chan any, []reflect.Struct
 	fakesCh := make(chan any, recordBufferSize)
 	if config.NumberOfRecords <= 0 {
 		close(fakesCh)
-		return fakesCh, structArr
+		return fakesCh, structArr, nil
 	}
 	var wg sync.WaitGroup
 	// Generation is bottlenecked on faker's package-level RNG, which serialises
@@ -311,8 +326,12 @@ func generateFakes(config mockagen.MockagenConfig) (<-chan any, []reflect.Struct
 		if i < remainder {
 			n++
 		}
-		go func(n int) {
+		go func(n, worker int) {
 			defer wg.Done()
+			// One RNG per worker. The package RNG is a single mutex,
+			// which is why the pool is capped, and a decorator that
+			// shared it would serialise the columns that left faker.
+			rng := workerRNG(worker)
 			fakerInterface := reflect.New(recordType).Interface()
 			for x := 0; x < n; x++ {
 				err := faker.FakeData(&fakerInterface)
@@ -320,17 +339,29 @@ func generateFakes(config mockagen.MockagenConfig) (<-chan any, []reflect.Struct
 					panic(err)
 				}
 				// FakeData reassigns fakerInterface to a freshly allocated
-				// record each call, so the value can be sent as-is; the old
-				// reflect.ValueOf(...).Interface() round-trip only unwrapped
-				// and rewrapped the same pointer.
-				fakesCh <- fakerInterface
+				// record each call. Decorators write into that record, and
+				// the pointer sent below is the one they just filled.
+				v := reflect.ValueOf(fakerInterface).Elem()
+				var nulls []bool
+				if hasNull {
+					// The channel buffers 4096 records. Reusing one
+					// mask would let a writer observe a later row's
+					// nulls on an earlier record still in the buffer.
+					nulls = make([]bool, len(decs))
+				}
+				for i, d := range decs {
+					if d != nil {
+						d(v.Field(i), nulls, i, rng)
+					}
+				}
+				fakesCh <- genRecord{rec: fakerInterface, null: nulls}
 			}
-		}(n)
+		}(n, i)
 	}
 	go func() {
 		wg.Wait()
 		close(fakesCh)
 	}()
 
-	return fakesCh, structArr
+	return fakesCh, structArr, nil
 }

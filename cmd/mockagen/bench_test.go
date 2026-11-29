@@ -81,7 +81,12 @@ func benchConfig(format string, rows int) mockagen.MockagenConfig {
 // drain collects a whole generation run into a slice. The write benchmarks
 // call it outside the timed region so they measure the writer alone.
 func drain(config mockagen.MockagenConfig) ([]any, []reflect.StructField) {
-	fakesCh, structArr := generateFakes(config)
+	// Bench configs are static. A decorator error here is a broken
+	// fixture, and this helper has no *testing.T to fail with.
+	fakesCh, structArr, err := generateFakes(config)
+	if err != nil {
+		panic(err)
+	}
 	records := make([]any, 0, config.NumberOfRecords)
 	for fake := range fakesCh {
 		records = append(records, fake)
@@ -134,7 +139,10 @@ func BenchmarkGenerateRecords(b *testing.B) {
 	config := benchConfig("json", benchRecords)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		fakesCh, _ := generateFakes(config)
+		fakesCh, _, err := generateFakes(config)
+		if err != nil {
+			b.Fatal(err)
+		}
 		// Draining is mandatory: generateFakes returns once the workers are
 		// spawned, so an unconsumed channel measures setup only while leaking
 		// a blocked worker pool per iteration.
@@ -162,7 +170,10 @@ func BenchmarkPipeline(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				fakesCh, _ := generateFakes(config)
+				fakesCh, _, err := generateFakes(config)
+				if err != nil {
+					b.Fatal(err)
+				}
 				for fake := range fakesCh {
 					if err := w.WriteRecord(fake); err != nil {
 						b.Fatal(err)

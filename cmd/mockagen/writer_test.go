@@ -19,6 +19,157 @@ import (
 	yaml "gopkg.in/yaml.v3"
 )
 
+// TestSQLWriterNullAndRawNumber guards the two literals a hand-built
+// string record never produced: bare NULL, and an unquoted number.
+// Quoting either one makes a generated file disagree with import.
+func TestSQLWriterNullAndRawNumber(t *testing.T) {
+	d, err := lookupSQLDialect("postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	structArr, recType := sqlRecordType([]string{"id", "note"})
+	path := filepath.Join(t.TempDir(), "out.sql")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newSQLWriter(f, d, "orders", structArr)
+	w.raw = []bool{true, false}
+
+	first := reflect.New(recType).Interface()
+	reflect.ValueOf(first).Elem().Field(0).SetString("7")
+	reflect.ValueOf(first).Elem().Field(1).SetString("it's")
+	if err := w.WriteRecord(genRecord{rec: first, null: []bool{false, true}}); err != nil {
+		t.Fatal(err)
+	}
+	second := reflect.New(recType).Interface()
+	reflect.ValueOf(second).Elem().Field(0).SetString("8")
+	reflect.ValueOf(second).Elem().Field(1).SetString("it's")
+	if err := w.WriteRecord(genRecord{rec: second}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "INSERT INTO \"orders\" (\"id\", \"note\") VALUES\n\t(7, NULL),\n\t(8, 'it''s');\n"
+	if string(b) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b, want)
+	}
+}
+
+// TestCSVWriterNullMask guards the empty field a bulk loader reads as
+// NULL. quoteAll still quotes a real empty string; the null stays bare.
+func TestCSVWriterNullMask(t *testing.T) {
+	rt := reflect.TypeOf(struct {
+		Label string `csv:"label"`
+		Note  string `csv:"note"`
+		Blank string `csv:"blank"`
+	}{})
+	fields := make([]reflect.StructField, rt.NumField())
+	for i := range fields {
+		fields[i] = rt.Field(i)
+	}
+	rec := reflect.New(rt).Interface()
+	v := reflect.ValueOf(rec).Elem()
+	v.Field(0).SetString("a,b")
+	v.Field(1).SetString("gone")
+	v.Field(2).SetString("")
+	row := genRecord{rec: rec, null: []bool{false, true, false}}
+
+	for _, tc := range []struct {
+		name     string
+		quoteAll bool
+		want     string
+	}{
+		{"plain", false, "\"a,b\",,\n"},
+		{"bulk", true, "\"a,b\",,\"\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "out.csv")
+			f, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := newCSVWriterOpts(f, fields, false, tc.quoteAll)
+			if err := w.WriteRecord(row); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tc.want {
+				t.Errorf("got %q, want %q", b, tc.want)
+			}
+		})
+	}
+}
+
+// TestWritersUnwrapGenRecord guards the marshallers. genRecord's fields
+// are unexported, so encoding it writes an empty object.
+func TestWritersUnwrapGenRecord(t *testing.T) {
+	rt := reflect.TypeOf(struct {
+		ID string `json:"id" yaml:"id" csv:"id" sql:"id" parquet:"id"`
+	}{})
+	fields := make([]reflect.StructField, rt.NumField())
+	for i := range fields {
+		fields[i] = rt.Field(i)
+	}
+	rec := reflect.New(rt).Interface()
+	reflect.ValueOf(rec).Elem().Field(0).SetString("7")
+	row := genRecord{rec: rec}
+
+	t.Run("json", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "out.json")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := newJSONArrayWriter(f)
+		if err := w.WriteRecord(row); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), `"id":"7"`) || strings.Contains(string(b), `"rec"`) {
+			t.Errorf("got %s", b)
+		}
+	})
+	t.Run("yaml", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "out.yaml")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := newYAMLSeqWriter(f, fields)
+		if err := w.WriteRecord(row); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "id:") || strings.Contains(string(b), "rec:") {
+			t.Errorf("got %s", b)
+		}
+	})
+}
+
 func TestFluentWriterLineShape(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out.log")
 	f, err := os.Create(path)

@@ -95,9 +95,10 @@ Two consequences:
   YAML and TOML are `startPosition`/`endPosition` in **JSON**, and
   `selectionStyle` is camelCase in all three. See `pkg/mockagen/config.go`.
 - **Most `MockagenColumn` fields are parsed and then ignored** -
-  `null_percentage`, `blank`, `formula`, `min`, `max`, `format`, `decimals`,
-  `selectionStyle`, `distribution`, `alignment`, `pad_character`. Do not assume a
-  field works because it decodes.
+  `blank`, `formula`, `format`, `selectionStyle`, `distribution`,
+  `alignment`, `pad_character`. `null_percentage` is honoured on every
+  column. `min`, `max`, and `decimals` are honoured on Number. Do not
+  assume another field works because it decodes.
 - **`mockagen.Load` validates column types; the generator does not.** `Load`
   rejects a type the catalog does not hold, and a type that needs a value list
   without one. But `generateFakes` still resolves types by bare map lookup

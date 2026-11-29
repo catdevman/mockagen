@@ -34,6 +34,35 @@ type recordWriter interface {
 	Close() error
 }
 
+// recordValue unwraps a genRecord to the struct faker filled and the
+// null mask beside it. Hand-built records are plain structs, including
+// struct values rather than pointers, and those have no mask.
+func recordValue(rec any) (reflect.Value, []bool) {
+	nulls := []bool(nil)
+	if g, ok := rec.(genRecord); ok {
+		rec = g.rec
+		nulls = g.null
+	}
+	v := reflect.ValueOf(rec)
+	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
+		if v.IsNil() {
+			return reflect.Value{}, nulls
+		}
+		v = v.Elem()
+	}
+	return v, nulls
+}
+
+// recordPayload is the struct a marshaller should see. genRecord's own
+// fields are unexported, so encoding it writes an empty object and drops
+// the row the decorator just filled.
+func recordPayload(rec any) any {
+	if g, ok := rec.(genRecord); ok {
+		return g.rec
+	}
+	return rec
+}
+
 // newRecordWriter builds the recordWriter for config.FileFormat. Every format
 // but parquet shares one opened file; parquet manages its own internally.
 func newRecordWriter(config mockagen.MockagenConfig, structArr []reflect.StructField, outputFile string) (recordWriter, error) {
@@ -93,7 +122,13 @@ func newRecordWriter(config mockagen.MockagenConfig, structArr []reflect.StructF
 		if err != nil {
 			return nil, err
 		}
-		return newSQLWriter(f, d, sqlTable(config), structArr), nil
+		w := newSQLWriter(f, d, sqlTable(config), structArr)
+		// Number and Row Number are already the literal the importer
+		// writes. Quoting them would make the two files disagree.
+		// A test that builds the writer itself leaves this nil, so a
+		// hand-built string stays a string literal.
+		w.raw = sqlRawColumns(config.Columns)
+		return w, nil
 	case "parquet":
 		return newParquetWriter(outputFile, structArr)
 	default:
@@ -173,7 +208,7 @@ func (w *fluentWriter) WriteRecord(rec any) error {
 	if _, err := w.w.Write(w.prefix); err != nil {
 		return err
 	}
-	if err := json.MarshalWrite(w.w, rec); err != nil {
+	if err := json.MarshalWrite(w.w, recordPayload(rec)); err != nil {
 		return err
 	}
 	return w.w.WriteByte('\n')
@@ -205,7 +240,7 @@ func (w *jsonArrayWriter) WriteRecord(rec any) error {
 		}
 	}
 	w.first = false
-	return json.MarshalWrite(w.w, rec)
+	return json.MarshalWrite(w.w, recordPayload(rec))
 }
 
 func (w *jsonArrayWriter) Close() error {
@@ -258,14 +293,11 @@ func newYAMLSeqWriter(f *os.File, structArr []reflect.StructField) *yamlSeqWrite
 // aligned under it.
 func (w *yamlSeqWriter) WriteRecord(rec any) error {
 	if w.keys == nil {
-		return w.writeMarshaled(rec)
+		return w.writeMarshaled(recordPayload(rec))
 	}
-	v := reflect.ValueOf(rec)
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct || v.NumField() != len(w.keys) {
-		return w.writeMarshaled(rec)
+	v, _ := recordValue(rec)
+	if !v.IsValid() || v.Kind() != reflect.Struct || v.NumField() != len(w.keys) {
+		return w.writeMarshaled(recordPayload(rec))
 	}
 	w.buf = w.buf[:0]
 	for i, key := range w.keys {
@@ -446,7 +478,7 @@ func (w *fixedWidthWriter) WriteRecord(rec any) error {
 		}
 	}
 	w.first = false
-	return w.enc.Encode(rec)
+	return w.enc.Encode(recordPayload(rec))
 }
 
 func (w *fixedWidthWriter) Close() error {
@@ -489,7 +521,7 @@ func newParquetWriter(outputPath string, structArr []reflect.StructField) (*parq
 }
 
 func (w *parquetWriter) WriteRecord(rec any) error {
-	_, err := w.w.Write([]any{rec})
+	_, err := w.w.Write([]any{recordPayload(rec)})
 	return err
 }
 
@@ -548,6 +580,11 @@ type sqlWriter struct {
 	// rows counts tuples written into the statement currently open; 0 means
 	// the next record starts a new one.
 	rows int
+	// raw marks columns whose text is already the SQL literal. Number
+	// and Row Number are produced that way so a generated file matches
+	// the importer, which writes those kinds unquoted. Nil means every
+	// value is a string, which is what a hand-built record still is.
+	raw []bool
 }
 
 func newSQLWriter(f *os.File, d sqlDialect, table string, structArr []reflect.StructField) *sqlWriter {
@@ -568,19 +605,19 @@ func newSQLWriter(f *os.File, d sqlDialect, table string, structArr []reflect.St
 // WriteRecord appends one row tuple to the open statement, terminating it
 // once it holds maxRowsPerStatement rows.
 //
-// Every generated column is a Go string (see generateFakes), so every value
-// is written as a string literal; a column typed otherwise is formatted and
-// quoted the same way, which the four dialects all resolve against the target
-// column's real type. Nothing is ever written as NULL - the generator has no
-// null support, so a blank column arrives as an empty string and is inserted
-// as one.
+// Every generated column is a Go string (see generateFakes). A null mask
+// entry is the bare NULL keyword. A raw column is appended as its text,
+// which is how Number and Row Number stay unquoted. Anything else is a
+// string literal. A record with no mask and no raw flags, including every
+// hand-built struct the tests pass in, is quoted the way it always was.
 func (w *sqlWriter) WriteRecord(rec any) error {
-	v := reflect.ValueOf(rec)
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct {
-		return fmt.Errorf("sql writer: record is %s, want a struct", v.Kind())
+	v, nulls := recordValue(rec)
+	if !v.IsValid() || v.Kind() != reflect.Struct {
+		kind := "invalid"
+		if v.IsValid() {
+			kind = v.Kind().String()
+		}
+		return fmt.Errorf("sql writer: record is %s, want a struct", kind)
 	}
 	if v.NumField() != w.numCols {
 		return fmt.Errorf("sql writer: record has %d fields, want %d", v.NumField(), w.numCols)
@@ -596,7 +633,15 @@ func (w *sqlWriter) WriteRecord(rec any) error {
 		if i > 0 {
 			w.buf = append(w.buf, ", "...)
 		}
+		if i < len(nulls) && nulls[i] {
+			w.buf = append(w.buf, "NULL"...)
+			continue
+		}
 		field := v.Field(i)
+		if field.Kind() == reflect.String && i < len(w.raw) && w.raw[i] {
+			w.buf = append(w.buf, field.String()...)
+			continue
+		}
 		if field.Kind() == reflect.String {
 			w.buf = w.d.AppendString(w.buf, field.String())
 		} else {
@@ -759,13 +804,19 @@ func newCSVWriterOpts(f *os.File, structArr []reflect.StructField, includeHeader
 // WriteRecord writes rec as one row. Every generated column is a Go string
 // (see generateFakes); a column typed otherwise is formatted with fmt.Sprint
 // and quoted by the same rules.
+//
+// A null mask entry is an unquoted empty field even when quoteAll is set.
+// postgres COPY and mssql BULK INSERT read that as NULL and a quoted empty
+// field as the empty string. A nil mask means the record has no nulls, so
+// an empty string stays a real empty string and follows quoteAll.
 func (w *csvWriter) WriteRecord(rec any) error {
-	v := reflect.ValueOf(rec)
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct {
-		return fmt.Errorf("csv writer: record is %s, want a struct", v.Kind())
+	v, nulls := recordValue(rec)
+	if !v.IsValid() || v.Kind() != reflect.Struct {
+		kind := "invalid"
+		if v.IsValid() {
+			kind = v.Kind().String()
+		}
+		return fmt.Errorf("csv writer: record is %s, want a struct", kind)
 	}
 	if v.NumField() != w.numCols {
 		return fmt.Errorf("csv writer: record has %d fields, want %d", v.NumField(), w.numCols)
@@ -775,6 +826,9 @@ func (w *csvWriter) WriteRecord(rec any) error {
 	for i := 0; i < v.NumField(); i++ {
 		if i > 0 {
 			w.buf = append(w.buf, ',')
+		}
+		if i < len(nulls) && nulls[i] {
+			continue
 		}
 		field := v.Field(i)
 		if field.Kind() == reflect.String {

@@ -283,24 +283,23 @@ func schemaPreview(s schema.Schema, n int) ([][]string, error) {
 // The generator stays in this package; moving it would put faker on
 // every caller of the schema types.
 func schemaPreviewGen(cfg mockagen.MockagenConfig) ([][]string, error) {
-	ch, _ := generateFakes(cfg)
+	ch, _, err := generateFakes(cfg)
+	if err != nil {
+		return nil, err
+	}
 	var rows [][]string
 	for rec := range ch {
-		v := reflect.ValueOf(rec)
-		if !v.IsValid() {
-			continue
-		}
-		if v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				continue
-			}
-			v = v.Elem()
-		}
-		if v.Kind() != reflect.Struct {
+		v, nulls := recordValue(rec)
+		if !v.IsValid() || v.Kind() != reflect.Struct {
 			return nil, fmt.Errorf("preview: record is %s", v.Kind())
 		}
 		row := make([]string, v.NumField())
 		for i := 0; i < v.NumField(); i++ {
+			// A null cell is blank in the preview. The mask is the
+			// only place that fact exists; the string was cleared.
+			if i < len(nulls) && nulls[i] {
+				continue
+			}
 			f := v.Field(i)
 			switch f.Kind() {
 			case reflect.String:
