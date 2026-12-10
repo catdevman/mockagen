@@ -125,7 +125,7 @@ func TestRoundTrip_JSON(t *testing.T) {
 // 1. nullable: false forces null_percentage to 0
 // 2. identity: true omits the column
 // 3. unresolved type ("") refuses to render unless Force: true
-// 4. foreign-key and unique constraints render with explicit warning comments
+// 4. a foreign key, and a unique column that can collide, render a warning
 func TestRender_Couplings(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -287,7 +287,7 @@ func TestRender_Couplings(t *testing.T) {
 			},
 		},
 		{
-			name: "both foreign key and unique render compound warning comment",
+			name: "unique GUID foreign key warns about the key only",
 			schema: schema.Schema{
 				Name: "user_profiles",
 				Columns: []schema.Column{
@@ -306,10 +306,9 @@ func TestRender_Couplings(t *testing.T) {
 			checkResult: func(t *testing.T, cfg mockagen.MockagenConfig) {
 				t.Helper()
 				col := cfg.Columns[0]
-				if !strings.Contains(col.Comment, "WARNING") ||
-					!strings.Contains(col.Comment, "users.id") ||
-					!strings.Contains(col.Comment, "unique") {
-					t.Errorf("comment %q should mention both warnings", col.Comment)
+				want := "WARNING: foreign key referencing users.id cannot be guaranteed by generator"
+				if col.Comment != want {
+					t.Errorf("comment = %q, want %q", col.Comment, want)
 				}
 			},
 		},
@@ -561,15 +560,19 @@ func TestWarnings(t *testing.T) {
 		Name: "users",
 		Columns: []schema.Column{
 			{Name: "id", Type: "GUID", Unique: true},
+			{Name: "seq", Type: "Row Number", Unique: true},
+			{Name: "email", Type: "Email Address", Unique: true},
+			{Name: "mystery", Unique: true},
 			{Name: "org_id", Type: "GUID",
 				References: &schema.ForeignKey{Table: "public.orgs", Column: "id"}},
-			{Name: "seq", Identity: true, Unique: true},
+			{Name: "ident", Identity: true, Unique: true},
 			{Name: "plain", Type: "GUID"},
 		},
 	}
 	got := s.Warnings()
 	want := []string{
-		`column "id": unique constraint cannot be guaranteed by generator`,
+		`column "email": unique constraint cannot be guaranteed by generator`,
+		`column "mystery": unique constraint cannot be guaranteed by generator`,
 		`column "org_id": foreign key referencing public.orgs.id cannot be guaranteed by generator`,
 	}
 	if !slices.Equal(got, want) {
@@ -577,7 +580,9 @@ func TestWarnings(t *testing.T) {
 	}
 
 	// Render must report the same facts, so the two cannot drift.
-	cfg, err := schema.Render(s, schema.RenderOptions{})
+	// mystery has no type. Force is what lets Render keep going and
+	// still attach the same warning Warnings reported.
+	cfg, err := schema.Render(s, schema.RenderOptions{Force: true})
 	if err != nil {
 		t.Fatalf("Render(): %v", err)
 	}

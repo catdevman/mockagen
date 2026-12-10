@@ -44,7 +44,10 @@ func BenchmarkGenerateFakes(b *testing.B) {
 				// the workers are spawned, so leaving it unconsumed measured
 				// only the setup cost while leaking a blocked worker pool per
 				// iteration - which exhausts memory once b.N grows.
-				fakesCh, _ := generateFakes(config)
+				fakesCh, _, err := generateFakes(config)
+				if err != nil {
+					b.Fatal(err)
+				}
 				for range fakesCh {
 				}
 			}
@@ -149,7 +152,10 @@ func TestGenerateWritesToConfiguredPath(t *testing.T) {
 	if err := ensureOutputDir(out); err != nil {
 		t.Fatal(err)
 	}
-	fakesCh, structArr := generateFakes(config)
+	fakesCh, structArr, err := generateFakes(config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w, err := newRecordWriter(config, structArr, out)
 	if err != nil {
 		t.Fatalf("newRecordWriter: %v", err)

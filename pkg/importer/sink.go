@@ -75,9 +75,11 @@ type batchSetter interface {
 	SetBatch(n int)
 }
 
-// SQLSink writes multi-row INSERT statements. Values go through
-// sqlgen.AppendValue, so NULL is NULL and a number is unquoted. The
-// generator's writer quotes every column because it has no nulls.
+// SQLSink writes multi-row INSERT statements. Values go through the
+// same literals the generator writes for NULL, integers, and floats,
+// so a generated file and an imported file can be compared byte for
+// byte. AppendValue itself is not called: it takes any, and boxing a
+// number on every cell allocates.
 type SQLSink struct {
 	w      io.Writer
 	d      sqlgen.Dialect

@@ -120,9 +120,8 @@ type RenderOptions struct {
 
 // Render translates s into a mockagen.MockagenConfig, enforcing structural
 // couplings: non-nullable columns have NullPercentage forced to 0, identity
-// columns are omitted, unresolved types fail unless forced, and foreign-key
-// or unique constraints emit warning comments since generation cannot
-// guarantee cross-table or set-wide consistency.
+// columns are omitted, unresolved types fail unless forced, and a foreign
+// key or a unique column whose type can collide emits a warning comment.
 func (s Schema) Render(opts RenderOptions) (mockagen.MockagenConfig, error) {
 	return Render(s, opts)
 }
@@ -264,6 +263,11 @@ func (s Schema) Warnings() []string {
 
 // columnWarnings lists what generation cannot guarantee for c. Shared so that
 // Warnings and Render cannot drift into reporting different things.
+//
+// GUID and Row Number are unique inside one generateFakes call: a uuid
+// does not collide at this volume, and the row counter is an atomic add.
+// A unique email can still repeat, and a foreign key always warns,
+// because nothing here can see the other table.
 func columnWarnings(c Column) []string {
 	var warnings []string
 	if c.References != nil {
@@ -271,10 +275,22 @@ func columnWarnings(c Column) []string {
 			"foreign key referencing %s.%s cannot be guaranteed by generator",
 			c.References.Table, c.References.Column))
 	}
-	if c.Unique {
+	if c.Unique && !guaranteesUnique(c) {
 		warnings = append(warnings, "unique constraint cannot be guaranteed by generator")
 	}
 	return warnings
+}
+
+// guaranteesUnique is the short list of types whose values cannot repeat
+// inside one generateFakes call. An unresolved unique column is not on
+// it: an empty type generates nothing honest, and the warning stays.
+func guaranteesUnique(c Column) bool {
+	switch strings.TrimSpace(c.Type) {
+	case "GUID", "Row Number":
+		return true
+	default:
+		return false
+	}
 }
 
 // Unmarshal parses raw schema data in YAML or JSON format determined by ext.

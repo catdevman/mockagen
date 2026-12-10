@@ -186,6 +186,8 @@ func TestFakerTagsHistoricalParity(t *testing.T) {
 		"Gender":               "oneof: male,female",
 		"Datetime":             "date",
 		"Custom List":          "oneof:",
+		"Number":               "-",
+		"Row Number":           "-",
 		"Username":             "username",
 		"URL":                  "url",
 		"Domain Name":          "domain_name",
@@ -317,6 +319,30 @@ func TestMetaEveryCatalogEntryTagIsValid(t *testing.T) {
 	for _, entry := range types.All() {
 		t.Run(entry.Name, func(t *testing.T) {
 			tag := entry.FakerTag
+			// "-" is faker's skip. An unknown tag silently becomes a
+			// random string, so only the two types the decorator fills
+			// may use it, and FakeData must leave that field empty.
+			if tag == "-" {
+				if entry.Name != "Number" && entry.Name != "Row Number" {
+					t.Errorf("type %q uses faker skip tag", entry.Name)
+				}
+				recordType := reflect.StructOf([]reflect.StructField{
+					{
+						Name: "SampleField",
+						Type: reflect.TypeOf(""),
+						Tag:  reflect.StructTag(`faker:"-"`),
+					},
+				})
+				val := reflect.New(recordType).Interface()
+				if err := faker.FakeData(&val); err != nil {
+					t.Fatalf("faker.FakeData failed for %q: %v", entry.Name, err)
+				}
+				got := reflect.ValueOf(val).Elem().Field(0).String()
+				if got != "" {
+					t.Errorf("skipped field = %q, want empty", got)
+				}
+				return
+			}
 			isOneOf := strings.HasPrefix(tag, "oneof:")
 			isProvider := provider.IsRegistered(tag)
 			isBuiltin := fakerBuiltins[tag]

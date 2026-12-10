@@ -216,8 +216,9 @@ since no dialect's literal syntax can carry one portably.
 
 The output is `INSERT` statements only - no `CREATE TABLE`, no transaction
 wrapper - so it composes with whatever schema and load script you already
-have. Nothing is ever written as `NULL`: the generator has no null support,
-so a blank column arrives as an empty string and is inserted as one. See
+have. A column with `null_percentage` above zero is written as `NULL`.
+Number and Row Number are bare numeric literals; every other value is a
+string literal. See
 [test_data/config/users.schema.sql.yaml](test_data/config/users.schema.sql.yaml)
 for a full example.
 
@@ -256,10 +257,11 @@ Two things to know:
   relative name. `BULK INSERT` also takes no column list and maps fields by
   position, so the table's column order must match the CSV's - the script
   prints that order.
-- **Empty fields load as empty strings, not `NULL`.** Every dialect can
-  coerce them (`NULL ''`, `NULLIF`), but only for all columns at once, which
-  would rewrite legitimately empty text. Each script carries the one-line
-  change as a comment rather than applying it.
+- **A null is an unquoted empty field.** postgres `COPY` and mssql
+  `BULK INSERT` read that as `NULL`. A real empty string stays quoted,
+  so it loads as empty text. mysql `LOAD DATA` still needs the `NULLIF`
+  change in the script comment. That change applies to every column,
+  which would also rewrite a legitimately empty string.
 
 Two dialect limitations the integration tests pin down:
 

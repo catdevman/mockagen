@@ -2,6 +2,7 @@ package schema
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -11,26 +12,31 @@ import (
 // made.
 const userInferred = "user"
 
+// nullableNullPercent is the starting null_percentage of a nullable
+// column with no database default. Zero never produces a null, so the
+// nullable fact would be invisible. Ten shows up in a thousand-row run
+// and usually not in a five-row preview.
+const nullableNullPercent int64 = 10
+
 // inferenceRule is one row of the design's inference table, applied in
 // slice order: key, then enum, then name, then type. An empty typ means
-// the rule matches and the column stays unresolved.
-//
-// key:int-pk and type:numeric name types the catalog does not have, a
-// row-number type and Number. A catalog entry would not make either one
-// generate: faker takes no per-column parameters, and generateFakes
-// builds every field as a string. Emitting the name fails Render with
-// ErrUnknownType or, past that, misses mapToFaker and comes back as
-// random text. The column stays unresolved instead.
+// the rule matches and the column stays unresolved, so a later name
+// rule cannot rename a column this one already claimed.
 type inferenceRule struct {
 	id     string
 	typ    string
 	match  func(Column) bool
 	values func(Column) []string
+	fill   func(*Column)
 }
 
 var inferenceRules = []inferenceRule{
 	{
-		id: "key:int-pk",
+		// Row Number is unique across the workers. It is not monotone:
+		// the generator shares one counter and ships records as they
+		// finish. A surrogate key only needs the uniqueness.
+		id:  "key:int-pk",
+		typ: "Row Number",
 		match: func(c Column) bool {
 			return c.PrimaryKey && isIntegerType(c.SQLType)
 		},
@@ -98,11 +104,14 @@ var inferenceRules = []inferenceRule{
 	},
 	{
 		// decimal is mysql and mssql's spelling of numeric.
-		// float and real are not this rule.
-		id: "type:numeric",
+		// float and real are not this rule. numeric(p,0) is still a
+		// Number: a scale of 0 does not make it a row number.
+		id:  "type:numeric",
+		typ: "Number",
 		match: func(c Column) bool {
 			return isNumericType(c.SQLType)
 		},
+		fill: fillNumeric,
 	},
 	{
 		id:  "type:text",
@@ -136,14 +145,19 @@ func Infer(s Schema) Schema {
 		c.Type = ""
 		c.Values = nil
 		c.InferredBy = ""
+		// A previous Number decision must not survive a column that
+		// is text this time. User columns took the path above.
+		c.Min = ""
+		c.Max = ""
+		c.Decimals = 0
+		c.NullPercentage = 0
 		if !isJSONDocument(c.SQLType) {
 			for _, r := range inferenceRules {
 				if !r.match(c) {
 					continue
 				}
-				// Empty typ still matches. Falling through
-				// would name an integer key by its column,
-				// which is the guess the gap refuses.
+				// Empty typ still matches. Falling through would
+				// name the column by a later rule.
 				if r.typ == "" {
 					break
 				}
@@ -152,8 +166,18 @@ func Infer(s Schema) Schema {
 				if r.values != nil {
 					c.Values = r.values(c)
 				}
+				if r.fill != nil {
+					r.fill(&c)
+				}
 				break
 			}
+		}
+		// A database default is the better value, so it stays at
+		// zero. Identity is omitted from INSERT and is left at zero
+		// too. An unresolved nullable column still gets the starting
+		// percentage: the fact is about the column, not the type.
+		if c.Nullable && !c.Identity && c.Default == "" {
+			c.NullPercentage = nullableNullPercent
 		}
 		out.Columns[i] = c
 	}
@@ -301,4 +325,102 @@ func atName(name string) bool {
 
 func normName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
+}
+
+// fillNumeric copies precision and scale onto the Number decision.
+// The generator's default range is 0 to 1000, which is the wrong
+// magnitude for numeric(12,2), and a missing scale would let it emit
+// a fractional value the column cannot store. The minimum is 0:
+// precision is a magnitude, and a negative bound is a hand edit.
+func fillNumeric(c *Column) {
+	prec, hasPrec, scale, hasScale := numericFacts(*c)
+	if !hasScale {
+		scale = 0
+	}
+	if scale < 0 {
+		return
+	}
+	c.Decimals = scale
+	if !hasPrec || prec <= 0 || scale > prec {
+		return
+	}
+	c.Min = "0"
+	c.Max = nines(prec-scale, scale)
+}
+
+func numericFacts(c Column) (prec int64, hasPrec bool, scale int64, hasScale bool) {
+	if c.NumericPrecision != nil {
+		prec = *c.NumericPrecision
+		hasPrec = true
+	}
+	if c.NumericScale != nil {
+		scale = *c.NumericScale
+		hasScale = true
+	}
+	if hasPrec && hasScale {
+		return prec, true, scale, true
+	}
+	p, s, pOK, sOK := numericParts(c.SQLType)
+	if !hasPrec && pOK {
+		prec = p
+		hasPrec = true
+	}
+	if !hasScale && sOK {
+		scale = s
+		hasScale = true
+	}
+	return prec, hasPrec, scale, hasScale
+}
+
+// numericParts reads precision and scale from numeric(p,s) and the
+// spellings decimal, number, and dec. A bare "numeric" has neither,
+// which is not the same as scale 0: scale 0 would reject a fraction
+// the type never forbade.
+func numericParts(sqlType string) (prec, scale int64, hasPrec, hasScale bool) {
+	t := strings.ToLower(strings.TrimSpace(sqlType))
+	open := strings.IndexByte(t, '(')
+	if open < 0 {
+		return 0, 0, false, false
+	}
+	inner := t[open+1:]
+	if c := strings.IndexByte(inner, ')'); c >= 0 {
+		inner = inner[:c]
+	}
+	parts := strings.Split(inner, ",")
+	if len(parts) >= 1 {
+		n, err := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64)
+		if err == nil {
+			prec = n
+			hasPrec = true
+		}
+	}
+	if len(parts) >= 2 {
+		n, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		if err == nil {
+			scale = n
+			hasScale = true
+		}
+	}
+	return prec, scale, hasPrec, hasScale
+}
+
+// nines is the largest value a precision can hold, as text. Building
+// it from digits avoids a float, which cannot spell numeric(12,2)'s
+// max exactly.
+func nines(intDigits, scale int64) string {
+	var b strings.Builder
+	if intDigits <= 0 {
+		b.WriteByte('0')
+	} else {
+		for range intDigits {
+			b.WriteByte('9')
+		}
+	}
+	if scale > 0 {
+		b.WriteByte('.')
+		for range scale {
+			b.WriteByte('9')
+		}
+	}
+	return b.String()
 }

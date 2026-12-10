@@ -8,10 +8,11 @@ import (
 	"github.com/catdevman/mockagen/pkg/schema"
 )
 
-// TestInferRules drives every inference rule and the two the catalog
-// cannot honour. A type string that is not in the catalog does not fail
-// on its own: generation looks it up by exact text and fills the column
-// with random strings. The lookup in this test is that guard.
+// TestInferRules drives every inference rule, including the integer
+// primary key and the numeric column. A type string that is not in the
+// catalog does not fail on its own: generation looks it up by exact
+// text and fills the column with random strings. The lookup in this
+// test is that guard.
 func TestInferRules(t *testing.T) {
 	enums := []string{"active", "suspended", "closed"}
 	cases := []struct {
@@ -88,12 +89,16 @@ func TestInferRules(t *testing.T) {
 			wantID:   "name:*_at",
 		},
 		{
-			name: "integer primary key stays unresolved",
-			col:  schema.Column{Name: "id", SQLType: "integer", PrimaryKey: true, Type: "Sentence", InferredBy: "type:text"},
+			name:     "integer primary key is a row number",
+			col:      schema.Column{Name: "id", SQLType: "integer", PrimaryKey: true, Type: "Sentence", InferredBy: "type:text"},
+			wantType: "Row Number",
+			wantID:   "key:int-pk",
 		},
 		{
-			name: "integer primary key does not fall through to its name",
-			col:  schema.Column{Name: "created_at", SQLType: "bigint", PrimaryKey: true},
+			name:     "integer primary key does not fall through to its name",
+			col:      schema.Column{Name: "created_at", SQLType: "bigint", PrimaryKey: true},
+			wantType: "Row Number",
+			wantID:   "key:int-pk",
 		},
 		{
 			name: "plain integer stays unresolved",
@@ -132,8 +137,10 @@ func TestInferRules(t *testing.T) {
 			wantID:   "type:bool",
 		},
 		{
-			name: "tinyint(1) primary key is an integer key",
-			col:  schema.Column{Name: "id", SQLType: "tinyint(1)", PrimaryKey: true},
+			name:     "tinyint(1) primary key is an integer key",
+			col:      schema.Column{Name: "id", SQLType: "tinyint(1)", PrimaryKey: true},
+			wantType: "Row Number",
+			wantID:   "key:int-pk",
 		},
 		{
 			name: "tinyint without the width is not a bool",
@@ -162,12 +169,16 @@ func TestInferRules(t *testing.T) {
 			col:  schema.Column{Name: "born", SQLType: "time"},
 		},
 		{
-			name: "numeric stays unresolved",
-			col:  schema.Column{Name: "balance", SQLType: "numeric(12,2)"},
+			name:     "numeric is a number",
+			col:      schema.Column{Name: "balance", SQLType: "numeric(12,2)"},
+			wantType: "Number",
+			wantID:   "type:numeric",
 		},
 		{
-			name: "decimal is the same unresolved rule",
-			col:  schema.Column{Name: "balance", SQLType: "decimal(12,2)"},
+			name:     "decimal is the same number rule",
+			col:      schema.Column{Name: "balance", SQLType: "decimal(12,2)"},
+			wantType: "Number",
+			wantID:   "type:numeric",
 		},
 		{
 			name:     "numeric named created_at still follows the name",
@@ -287,8 +298,9 @@ func TestInferRules(t *testing.T) {
 		}
 	}
 	for _, id := range []string{
-		"key:text-pk", "rule:enum", "name:email", "name:first_name",
-		"name:*_at", "type:uuid", "type:bool", "type:timestamp", "type:text",
+		"key:int-pk", "key:text-pk", "rule:enum", "name:email", "name:first_name",
+		"name:*_at", "type:uuid", "type:bool", "type:timestamp", "type:numeric",
+		"type:text",
 	} {
 		if _, ok := seen[id]; !ok {
 			t.Errorf("no case emitted rule %s", id)
@@ -328,6 +340,141 @@ func TestInferDoesNotAlias(t *testing.T) {
 	}
 	if in.Columns[0].Type != "" {
 		t.Fatalf("input type = %q, want empty", in.Columns[0].Type)
+	}
+}
+
+func TestInferNumericBounds(t *testing.T) {
+	p12, s2 := int64(12), int64(2)
+	cases := []struct {
+		name         string
+		col          schema.Column
+		wantDecimals int64
+		wantMin      string
+		wantMax      string
+	}{
+		{
+			name:         "numeric(12,2)",
+			col:          schema.Column{Name: "balance", SQLType: "numeric(12,2)"},
+			wantDecimals: 2,
+			wantMin:      "0",
+			wantMax:      "9999999999.99",
+		},
+		{
+			name:         "numeric(4,0)",
+			col:          schema.Column{Name: "qty", SQLType: "numeric(4,0)"},
+			wantDecimals: 0,
+			wantMin:      "0",
+			wantMax:      "9999",
+		},
+		{
+			name:         "numeric(2,2)",
+			col:          schema.Column{Name: "ratio", SQLType: "numeric(2,2)"},
+			wantDecimals: 2,
+			wantMin:      "0",
+			wantMax:      "0.99",
+		},
+		{
+			name: "precision and scale pointers win over a bare type",
+			col: schema.Column{
+				Name: "balance", SQLType: "numeric",
+				NumericPrecision: &p12, NumericScale: &s2,
+			},
+			wantDecimals: 2,
+			wantMin:      "0",
+			wantMax:      "9999999999.99",
+		},
+		{
+			name:         "bare numeric leaves the range to the generator",
+			col:          schema.Column{Name: "balance", SQLType: "numeric"},
+			wantDecimals: 0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := schema.Infer(schema.Schema{Columns: []schema.Column{tc.col}})
+			col := got.Columns[0]
+			if col.Type != "Number" || col.InferredBy != "type:numeric" {
+				t.Fatalf("type %q by %q", col.Type, col.InferredBy)
+			}
+			if col.Decimals != tc.wantDecimals || col.Min != tc.wantMin || col.Max != tc.wantMax {
+				t.Fatalf("decimals %d min %q max %q, want %d %q %q",
+					col.Decimals, col.Min, col.Max, tc.wantDecimals, tc.wantMin, tc.wantMax)
+			}
+		})
+	}
+}
+
+// TestInferNullableStartsAtTen guards the starting null percentage.
+// Zero never emits a null, so a nullable column left at zero hides
+// the fact the catalog reported.
+func TestInferNullableStartsAtTen(t *testing.T) {
+	cases := []struct {
+		name string
+		col  schema.Column
+		want int64
+	}{
+		{
+			name: "nullable text",
+			col:  schema.Column{Name: "note", SQLType: "text", Nullable: true},
+			want: 10,
+		},
+		{
+			name: "nullable integer with no type",
+			col:  schema.Column{Name: "login_count", SQLType: "integer", Nullable: true},
+			want: 10,
+		},
+		{
+			name: "nullable with a default stays at zero",
+			col:  schema.Column{Name: "note", SQLType: "text", Nullable: true, Default: "''"},
+			want: 0,
+		},
+		{
+			name: "not nullable",
+			col:  schema.Column{Name: "note", SQLType: "text"},
+			want: 0,
+		},
+		{
+			name: "user percentage is kept",
+			col: schema.Column{
+				Name: "note", SQLType: "text", Nullable: true,
+				Type: "Word", InferredBy: "user", NullPercentage: 40,
+			},
+			want: 40,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := schema.Infer(schema.Schema{Columns: []schema.Column{tc.col}})
+			col := got.Columns[0]
+			if col.NullPercentage != tc.want {
+				t.Fatalf("null_percentage = %d, want %d", col.NullPercentage, tc.want)
+			}
+			if tc.col.InferredBy == "user" && col.Type != "Word" {
+				t.Fatalf("type = %q, want the user decision", col.Type)
+			}
+			if tc.col.Default != "" && col.Type != "Sentence" {
+				t.Fatalf("type = %q, want Sentence", col.Type)
+			}
+		})
+	}
+}
+
+// TestInferClearsStaleNumber guards a re-infer of a column that used
+// to be numeric. Leaving min and decimals in place would make the next
+// render look like a Number decision on a text column.
+func TestInferClearsStaleNumber(t *testing.T) {
+	got := schema.Infer(schema.Schema{Columns: []schema.Column{{
+		Name: "note", SQLType: "text",
+		Type: "Number", InferredBy: "type:numeric",
+		Min: "0", Max: "10", Decimals: 2, NullPercentage: 40,
+	}}})
+	col := got.Columns[0]
+	if col.Type != "Sentence" || col.InferredBy != "type:text" {
+		t.Fatalf("type %q by %q", col.Type, col.InferredBy)
+	}
+	if col.Min != "" || col.Max != "" || col.Decimals != 0 || col.NullPercentage != 0 {
+		t.Fatalf("stale decision survived: min %q max %q decimals %d null %d",
+			col.Min, col.Max, col.Decimals, col.NullPercentage)
 	}
 }
 

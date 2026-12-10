@@ -101,6 +101,25 @@ var catalog = map[string]Type{
 		RequiresValues: true,
 		NameHints:      nil,
 	},
+	// Number and Row Number are not faker tags. faker.AddProvider takes
+	// no per-column min, max, or counter, so the tag is "-" and the
+	// generator's decorator fills the field. NameHints stay empty: a
+	// varchar named balance is not a number, and inference does not
+	// guess one from the name.
+	"Number": {
+		Name:      "Number",
+		FakerTag:  "-",
+		Kind:      "string",
+		Affinity:  AffinityFloat,
+		NameHints: nil,
+	},
+	"Row Number": {
+		Name:      "Row Number",
+		FakerTag:  "-",
+		Kind:      "string",
+		Affinity:  AffinityInt,
+		NameHints: nil,
+	},
 	"Username": {
 		Name:      "Username",
 		FakerTag:  "username",
