@@ -1,0 +1,10 @@
+version: mockagen/v1
+kind: Plot
+world: commerce
+name: partial-return
+steps:
+  - customer: { bind: ada }
+  - order: { who: ada, bind: ord, on: 2026-04-02 }
+  - line: { order: ord, sku: mug, qty: 3, bind: mug_line }
+  - line: { order: ord, sku: book, qty: 1, bind: book_line }
+  - refund: { line: mug_line, qty: 1, on: 2026-04-11 }

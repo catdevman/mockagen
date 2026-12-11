@@ -1,0 +1,18 @@
+# The district that publishes the chart. type is omitted so an
+# unset column fails the run rather than being filled.
+version: mockagen/v1
+kind: Schema
+name: local_education_agency
+source:
+  dialect: postgres
+  table: local_education_agency
+columns:
+  - name: education_organization_id
+    sql_type: text
+    nullable: false
+  - name: name_of_institution
+    sql_type: text
+    nullable: false
+  - name: education_organization_category_descriptor
+    sql_type: text
+    nullable: false

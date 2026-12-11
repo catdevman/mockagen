@@ -1,0 +1,9 @@
+version: mockagen/v1
+kind: Plot
+world: education
+name: mid-year-move
+steps:
+  - household: { bind: [older, younger], children: 2 }
+  - enroll: { who: older, school: north, grade: 9, from: 2026-08-12 }
+  - withdraw: { who: older, on: 2026-11-02 }
+  - enroll: { who: older, school: south, from: 2027-01-06 }

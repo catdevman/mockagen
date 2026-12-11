@@ -1,0 +1,39 @@
+# A school's account mapped onto one chart account. type is
+# omitted so an unset column fails the run instead of being filled.
+version: mockagen/v1
+kind: Schema
+name: local_account
+source:
+  dialect: postgres
+  table: local_account
+columns:
+  - name: id
+    sql_type: text
+    nullable: false
+  - name: account_identifier
+    sql_type: text
+    nullable: false
+  - name: fiscal_year
+    sql_type: integer
+    nullable: false
+  - name: education_organization_id
+    sql_type: text
+    nullable: false
+  - name: chart_account_identifier
+    sql_type: text
+    nullable: false
+  - name: chart_education_organization_id
+    sql_type: text
+    nullable: false
+  - name: chart_fiscal_year
+    sql_type: integer
+    nullable: false
+  - name: account_name
+    sql_type: text
+    nullable: false
+  - name: operational_unit_code
+    sql_type: text
+    nullable: false
+  - name: reporting_tag_descriptor
+    sql_type: text
+    nullable: false

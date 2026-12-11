@@ -1,0 +1,10 @@
+version: mockagen/v1
+kind: Population
+world: commerce
+name: shop-2026
+seed: 20260402
+mix:
+  - plot: partial-return
+    count: 1
+catalog:
+  - products: { n: 2, bind: [mug, book] }

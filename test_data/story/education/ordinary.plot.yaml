@@ -1,0 +1,7 @@
+version: mockagen/v1
+kind: Plot
+world: education
+name: ordinary
+steps:
+  - household: { bind: [only], children: 1 }
+  - enroll: { who: only, school: north, grade: 4, from: 2026-08-12 }

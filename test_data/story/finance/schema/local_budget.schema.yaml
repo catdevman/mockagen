@@ -1,0 +1,30 @@
+# Whole dollars on one local account. type is omitted so an unset
+# column fails the run rather than being invented by the filler.
+version: mockagen/v1
+kind: Schema
+name: local_budget
+source:
+  dialect: postgres
+  table: local_budget
+columns:
+  - name: id
+    sql_type: text
+    nullable: false
+  - name: local_account_identifier
+    sql_type: text
+    nullable: false
+  - name: education_organization_id
+    sql_type: text
+    nullable: false
+  - name: fiscal_year
+    sql_type: integer
+    nullable: false
+  - name: amount
+    sql_type: integer
+    nullable: false
+  - name: as_of_date
+    sql_type: date
+    nullable: false
+  - name: financial_collection_descriptor
+    sql_type: text
+    nullable: false

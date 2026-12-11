@@ -499,6 +499,86 @@ func TestSQLWriterDialects(t *testing.T) {
 	}
 }
 
+// TestSQLWriterNilPointerIsNULL is the story row. An open enrollment
+// end is a nil *string. Quoting it would insert the word nil and the
+// span would look closed. A plain string column stays quoted, which is
+// what generateFakes still sends.
+func TestSQLWriterNilPointerIsNULL(t *testing.T) {
+	d, err := lookupSQLDialect("postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grade := "4"
+	start := "2026-08-12"
+	fields := []reflect.StructField{
+		{Name: "Grade", Type: reflect.TypeOf((*string)(nil)), Tag: `sql:"grade"`},
+		{Name: "Start", Type: reflect.TypeOf((*string)(nil)), Tag: `sql:"start_date"`},
+		{Name: "End", Type: reflect.TypeOf((*string)(nil)), Tag: `sql:"end_date"`},
+	}
+	typ := reflect.StructOf(fields)
+	path := filepath.Join(t.TempDir(), "out.sql")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newSQLWriter(f, d, "enrollment", fields)
+	rec := reflect.New(typ).Elem()
+	rec.Field(0).Set(reflect.ValueOf(&grade))
+	rec.Field(1).Set(reflect.ValueOf(&start))
+	if err := w.WriteRecord(rec.Interface()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "INSERT INTO \"enrollment\" (\"grade\", \"start_date\", \"end_date\") VALUES" +
+		"\n\t('4', '2026-08-12', NULL);\n"
+	if string(b) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b, want)
+	}
+}
+
+// TestJSONWriterNilPointerIsNull is the same row as the sql test. JSON
+// null is a nil pointer. An empty string would be a blank end date,
+// which an open enrollment is not.
+func TestJSONWriterNilPointerIsNull(t *testing.T) {
+	grade := "4"
+	start := "2026-08-12"
+	fields := []reflect.StructField{
+		{Name: "Grade", Type: reflect.TypeOf((*string)(nil)), Tag: `json:"grade"`},
+		{Name: "Start", Type: reflect.TypeOf((*string)(nil)), Tag: `json:"start_date"`},
+		{Name: "End", Type: reflect.TypeOf((*string)(nil)), Tag: `json:"end_date"`},
+	}
+	typ := reflect.StructOf(fields)
+	path := filepath.Join(t.TempDir(), "out.json")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newJSONArrayWriter(f)
+	rec := reflect.New(typ).Elem()
+	rec.Field(0).Set(reflect.ValueOf(&grade))
+	rec.Field(1).Set(reflect.ValueOf(&start))
+	if err := w.WriteRecord(rec.Interface()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"grade":"4","start_date":"2026-08-12","end_date":null}]`
+	if string(b) != want {
+		t.Errorf("got %s, want %s", b, want)
+	}
+}
+
 // TestSQLWriterSQLiteRoundTrip is the safety net for the hand-rolled literal
 // escaping: sqlite actually executes the generated file, and every value must
 // come back as exactly the string that went in.

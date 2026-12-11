@@ -1,0 +1,10 @@
+version: mockagen/v1
+kind: Plot
+world: ledger
+name: move-to-savings
+steps:
+  - customer: { bind: chen }
+  - account: { who: chen, kind: checking, bind: checking, opening: 500 }
+  - account: { who: chen, kind: savings, bind: savings }
+  - deposit: { account: checking, amount: 200, on: 2026-03-01 }
+  - transfer: { from: checking, to: savings, amount: 150, on: 2026-03-04 }

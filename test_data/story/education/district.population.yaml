@@ -1,0 +1,12 @@
+version: mockagen/v1
+kind: Population
+world: education
+name: district-2026
+seed: 20261102
+mix:
+  - plot: ordinary
+    weight: 10000
+  - plot: mid-year-move
+    count: 25
+catalog:
+  - schools: { n: 2, bind: [north, south] }

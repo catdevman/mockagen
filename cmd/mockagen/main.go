@@ -29,7 +29,7 @@ var (
 
 // validSubcommands enumerates the supported first-class verbs. An unknown
 // verb not prefixed with a '-' flag marker is rejected naming these options.
-var validSubcommands = []string{"gen", "schema", "map", "import", "version", "help"}
+var validSubcommands = []string{"gen", "schema", "map", "import", "story", "version", "help"}
 
 // mapToFaker mirrors types.FakerTags() so generation routines and test guards
 // retain direct map access while pkg/mockagen/types serves as the single
@@ -80,6 +80,9 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 
 	case "import":
 		return runImport(args[1:], stdout, stderr)
+
+	case "story":
+		return runStory(args[1:], stdout, stderr)
 
 	case "version":
 		versionFs := flag.NewFlagSet("version", flag.ContinueOnError)
@@ -193,6 +196,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  schema   introspect a database table and write a schema file")
 	fmt.Fprintln(w, "  map      map source fields to target schema columns")
 	fmt.Fprintln(w, "  import   import source data using a field map")
+	fmt.Fprintln(w, "  story    write a population through schema files as json or sql")
 	fmt.Fprintln(w, "  version  print version and build metadata")
 	fmt.Fprintln(w, "  help     show command usage")
 	fmt.Fprintln(w, "")
