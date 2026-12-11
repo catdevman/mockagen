@@ -282,6 +282,45 @@ table whose name contains the dot, having exited successfully. See
 [test_data/config/users.schema.bulk.yaml](test_data/config/users.schema.bulk.yaml)
 for a full example.
 
+## Stories (`mockagen story`)
+
+`mockagen -config` generates each column independently, so two rows cannot
+share a household or point a refund at the order line it undoes.
+`mockagen story` adds a relational layer on top of the existing `json` and
+`sql` writers without changing single-table generation:
+
+- **Worlds** (`stories/<domain>/`) are Go packages that publish a closed verb
+  list, enforce domain invariants, and declare table flush order. Four worlds
+  are built in: `commerce`, `education`, `finance`, and `ledger`.
+- **Plots and populations** (`test_data/story/<domain>/`) are YAML files
+  (`kind: Plot`, `kind: Population`) that call those verbs with handles,
+  seeded `draw`/`chance`/`repeat`/`pick` forms, `params`, `catalog` setup,
+  and a `mix` of pinned `count` casts and weighted background casts.
+- **Schemas** (`kind: Schema`) name the output tables and columns. Story-set
+  columns omit `type:` so unset cells fail loudly; columns left blank by a
+  story use their `type:` filler; deliberate `NULL` cells stay SQL `NULL` and
+  JSON `null`.
+
+```sh
+mockagen story \
+  -population test_data/story/education/district.population.yaml \
+  -schemas test_data/story/education/schema \
+  -format sql \
+  -out ./output
+```
+
+| Flag | Required | Meaning |
+|---|---|---|
+| `-population` | yes | Path to a `kind: Population` YAML file |
+| `-schemas` | yes | A `kind: Schema` file, or a directory of them (one per table) |
+| `-format` | yes | `json` or `sql` |
+| `-out` | yes | Directory to write one output file per schema |
+| `-dialect` | no | SQL dialect override (`postgres`, `mysql`, `sqlite`, `mssql`) |
+
+Tables without a matching schema file are not written. See
+[docs/design/stories.md](docs/design/stories.md) for the full design and
+[test_data/story/](test_data/story/) for runnable examples.
+
 ## Developer tasks
 
 Tasks are scripts in [.config/mise/tasks/](.config/mise/tasks). `mise tasks`

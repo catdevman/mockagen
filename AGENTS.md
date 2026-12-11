@@ -16,7 +16,7 @@ lists them with descriptions.
 | Command | What it does |
 |---|---|
 | `mise run test` | Unit tests. Must stay fast and must touch no containers |
-| `mise run lint` | `gofmt -l ./cmd ./pkg ./scripts`, then `go vet ./...` **and** `go vet -tags=integration ./...` |
+| `mise run lint` | `gofmt -l ./cmd ./pkg ./scripts ./internal ./stories`, then `go vet ./...` **and** `go vet -tags=integration ./...` |
 | `mise run build` | Builds `./mockagen` |
 | `mise run test-integration` | SQL integration tests; starts and removes its own database containers |
 | `mise run bench` | Benchmarks against the working tree |
