@@ -1,0 +1,23 @@
+version: mockagen/v1
+kind: Plot
+world: education
+name: risk
+steps:
+  - household: { as: home }
+  - draw: { bind: kids, min: kids_min, max: kids_max }
+  - repeat:
+      n: kids
+      do:
+        - child: { household: home, bind: kid }
+        - draw: { bind: grade, min: grade_min, max: grade_max }
+        - enroll: { who: kid, school: north, grade: grade, from: start }
+        - chance:
+            p: unenroll
+            add: extra
+            when: { name: grade, gt: grade_cut }
+            do:
+              - draw:
+                  bind: left
+                  from: { date: start, months: months_min }
+                  to: { date: start, months: months_max }
+              - withdraw: { who: kid, on: left }

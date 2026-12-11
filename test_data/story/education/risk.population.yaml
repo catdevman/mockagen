@@ -1,0 +1,21 @@
+version: mockagen/v1
+kind: Population
+world: education
+name: district-risk
+seed: 20260812
+params:
+  start: 2026-08-12
+  kids_min: 1
+  kids_max: 3
+  grade_min: 1
+  grade_max: 12
+  grade_cut: 8
+  unenroll: 0
+  extra: 100
+  months_min: 3
+  months_max: 4
+mix:
+  - plot: risk
+    count: 50
+catalog:
+  - schools: { n: 2, bind: [north, south] }

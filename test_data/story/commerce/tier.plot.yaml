@@ -1,0 +1,21 @@
+version: mockagen/v1
+kind: Plot
+world: commerce
+name: tier
+steps:
+  - customer: { bind: who }
+  - draw: { bind: tier, weighted: tier_weight }
+  - draw:
+      bind: spent
+      min: { lookup: spend_min, key: tier }
+      max: { lookup: spend_max, key: tier }
+  - order: { who: who, bind: ord, on: start }
+  - line: { order: ord, sku: mug, qty: spent, bind: line }
+  - chance:
+      p: { lookup: return_rate, key: tier }
+      do:
+        - draw:
+            bind: returned
+            from: { date: start, days: return_min_days }
+            to: { date: start, days: return_max_days }
+        - refund: { line: line, qty: 1, on: returned }

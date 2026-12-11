@@ -1,0 +1,17 @@
+# One school. size picks a band, scale is that band's percent of the
+# chart's base dollars, and overspend is one roll for the whole school.
+version: mockagen/v1
+kind: Plot
+world: finance
+name: campus-year
+steps:
+  - draw: { bind: size, weighted: size_weight }
+  - draw:
+      bind: scale
+      min: { lookup: scale_min, key: size }
+      max: { lookup: scale_max, key: size }
+  - school: { district: sea, scale: scale, bind: campus }
+  - chance:
+      p: overspend
+      do:
+        - overrun: { school: campus, by: over_pct }

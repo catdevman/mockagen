@@ -1,0 +1,31 @@
+# year and encumber are literals. The catalog compiles before params
+# are in scope, so the district verb cannot read a param name. School
+# size and the overspend chance are params, on the plot.
+# 20260630 is this population's seed. The test requires a mix of
+# schools that overspend and schools that do not, so a new seed has
+# to be checked against that, not swapped for convenience.
+version: mockagen/v1
+kind: Population
+world: finance
+name: district-fy2026
+seed: 20260630
+params:
+  overspend: 40
+  over_pct: 20
+  size_weight:
+    small: 1
+    medium: 1
+    large: 1
+  scale_min:
+    small: 70
+    medium: 100
+    large: 130
+  scale_max:
+    small: 90
+    medium: 120
+    large: 160
+mix:
+  - plot: campus-year
+    count: 10
+catalog:
+  - district: { bind: sea, year: 2026, encumber: 40 }

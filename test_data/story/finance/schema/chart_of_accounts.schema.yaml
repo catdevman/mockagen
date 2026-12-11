@@ -1,0 +1,52 @@
+# The shared chart. A dimension the account does not use is
+# nullable, because the world writes NULL there. type is omitted
+# so an unset column fails the run instead of being filled.
+version: mockagen/v1
+kind: Schema
+name: chart_of_accounts
+source:
+  dialect: postgres
+  table: chart_of_accounts
+columns:
+  - name: id
+    sql_type: text
+    nullable: false
+  - name: account_identifier
+    sql_type: text
+    nullable: false
+  - name: fiscal_year
+    sql_type: integer
+    nullable: false
+  - name: education_organization_id
+    sql_type: text
+    nullable: false
+  - name: account_name
+    sql_type: text
+    nullable: false
+  - name: account_type_descriptor
+    sql_type: text
+    nullable: false
+  - name: fund_code
+    sql_type: text
+    nullable: true
+  - name: function_code
+    sql_type: text
+    nullable: true
+  - name: object_code
+    sql_type: text
+    nullable: true
+  - name: program_code
+    sql_type: text
+    nullable: true
+  - name: project_code
+    sql_type: text
+    nullable: true
+  - name: source_code
+    sql_type: text
+    nullable: true
+  - name: balance_sheet_code
+    sql_type: text
+    nullable: true
+  - name: reporting_tag_descriptor
+    sql_type: text
+    nullable: false

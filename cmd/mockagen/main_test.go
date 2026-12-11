@@ -234,7 +234,7 @@ columns:
 			name:       "unknown subcommand prints error and names valid verbs",
 			args:       []string{"bogus"},
 			wantCode:   1,
-			wantStderr: "unknown subcommand \"bogus\". Valid subcommands: gen, schema, map, import, version, help",
+			wantStderr: "unknown subcommand \"bogus\". Valid subcommands: gen, schema, map, import, story, version, help",
 		},
 		{
 			name:       "help subcommand prints usage to stdout",

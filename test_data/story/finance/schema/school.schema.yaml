@@ -1,0 +1,22 @@
+# One school in the district. It is its own table because the
+# shell keeps a whole table or none of it. type is omitted so an
+# unset column fails the run rather than being filled.
+version: mockagen/v1
+kind: Schema
+name: school
+source:
+  dialect: postgres
+  table: school
+columns:
+  - name: education_organization_id
+    sql_type: text
+    nullable: false
+  - name: name_of_institution
+    sql_type: text
+    nullable: false
+  - name: education_organization_category_descriptor
+    sql_type: text
+    nullable: false
+  - name: local_education_agency_id
+    sql_type: text
+    nullable: false

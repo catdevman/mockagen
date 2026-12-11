@@ -1,0 +1,21 @@
+# A code the shared chart cites. type is omitted so an unset code
+# fails the run rather than being invented by the filler.
+version: mockagen/v1
+kind: Schema
+name: object_dimension
+source:
+  dialect: postgres
+  table: object_dimension
+columns:
+  - name: code
+    sql_type: text
+    nullable: false
+  - name: fiscal_year
+    sql_type: integer
+    nullable: false
+  - name: code_name
+    sql_type: text
+    nullable: false
+  - name: education_organization_id
+    sql_type: text
+    nullable: false

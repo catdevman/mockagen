@@ -606,10 +606,13 @@ func newSQLWriter(f *os.File, d sqlDialect, table string, structArr []reflect.St
 // once it holds maxRowsPerStatement rows.
 //
 // Every generated column is a Go string (see generateFakes). A null mask
-// entry is the bare NULL keyword. A raw column is appended as its text,
-// which is how Number and Row Number stay unquoted. Anything else is a
-// string literal. A record with no mask and no raw flags, including every
-// hand-built struct the tests pass in, is quoted the way it always was.
+// entry or a nil pointer is the bare NULL keyword: a story row uses
+// *string so a deliberate NULL stays NULL instead of quoting the word
+// nil, which would close an open enrollment. A raw column is appended as
+// its text, which is how Number and Row Number stay unquoted. Anything
+// else is a string literal. A record with no mask, no pointer fields,
+// and no raw flags, including every hand-built struct the tests pass in,
+// is quoted the way it always was.
 func (w *sqlWriter) WriteRecord(rec any) error {
 	v, nulls := recordValue(rec)
 	if !v.IsValid() || v.Kind() != reflect.Struct {
@@ -638,6 +641,15 @@ func (w *sqlWriter) WriteRecord(rec any) error {
 			continue
 		}
 		field := v.Field(i)
+		if field.Kind() == reflect.Pointer {
+			if field.IsNil() {
+				w.buf = append(w.buf, "NULL"...)
+				continue
+			}
+			if field.Elem().Kind() == reflect.String {
+				field = field.Elem()
+			}
+		}
 		if field.Kind() == reflect.String && i < len(w.raw) && w.raw[i] {
 			w.buf = append(w.buf, field.String()...)
 			continue

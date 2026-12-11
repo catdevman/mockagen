@@ -1,0 +1,8 @@
+version: mockagen/v1
+kind: Population
+world: ledger
+name: chen-accounts
+seed: 20260304
+mix:
+  - plot: move-to-savings
+    count: 1

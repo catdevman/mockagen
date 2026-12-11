@@ -1,0 +1,30 @@
+# Columns the education world writes on an enrollment. grade,
+# start_date, and end_date are the span a plot asked for. end_date is
+# nullable because an open enrollment is NULL, and an absent cell would
+# be filled with a day. type is omitted: these columns belong to the
+# plot, and an unset one should fail the run rather than be invented.
+version: mockagen/v1
+kind: Schema
+name: enrollment
+source:
+  dialect: postgres
+  table: enrollment
+columns:
+  - name: id
+    sql_type: text
+    nullable: false
+  - name: person_id
+    sql_type: text
+    nullable: false
+  - name: organization_id
+    sql_type: text
+    nullable: false
+  - name: grade
+    sql_type: text
+    nullable: false
+  - name: start_date
+    sql_type: date
+    nullable: false
+  - name: end_date
+    sql_type: date
+    nullable: true
